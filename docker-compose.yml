@@ -1,0 +1,106 @@
+version: '3.8'
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tenuntimor-app
+    restart: unless-stopped
+    working_dir: /var/www/html
+    volumes:
+      - ./:/var/www/html
+      - ./docker/php/local.ini:/usr/local/etc/php/conf.d/local.ini
+    networks:
+      - tenuntimor-network
+    depends_on:
+      - postgres
+      - redis
+    environment:
+      - APP_ENV=local
+      - APP_DEBUG=true
+      - DB_CONNECTION=pgsql
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_DATABASE=tenuntimor
+      - DB_USERNAME=postgres
+      - DB_PASSWORD=abelbani
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+
+  nginx:
+    image: nginx:alpine
+    container_name: tenuntimor-nginx
+    restart: unless-stopped
+    ports:
+      - "8000:80"
+    volumes:
+      - ./:/var/www/html
+      - ./docker/nginx/conf.d/:/etc/nginx/conf.d/
+    networks:
+      - tenuntimor-network
+    depends_on:
+      - app
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: tenuntimor-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tenuntimor
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: abelbani
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - tenuntimor-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: tenuntimor-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    networks:
+      - tenuntimor-network
+
+  queue:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tenuntimor-queue
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: php artisan queue:work --sleep=3 --tries=3 --timeout=90
+    volumes:
+      - ./:/var/www/html
+    networks:
+      - tenuntimor-network
+    depends_on:
+      - postgres
+      - redis
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: tenuntimor-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    networks:
+      - tenuntimor-network
+    environment:
+      - CHOKIDAR_USEPOLLING=true
+
+volumes:
+  postgres_data:
+
+networks:
+  tenuntimor-network:
+    driver: bridge
